@@ -1,6 +1,7 @@
 """Agent process with reasoning loop for untrusted agent execution."""
 
 import logging
+import json
 from typing import Any, Optional
 from uuid import UUID
 
@@ -177,7 +178,8 @@ class AgentProcess:
 
         for i, result in enumerate(results, 1):
             if result.is_success():
-                msg = f"{i}. SUCCESS: {result.return_value}"
+                summarized_value = self._summarize_value(result.return_value)
+                msg = f"{i}. SUCCESS: {summarized_value}"
             elif result.is_denied():
                 msg = f"{i}. DENIED: {result.error}"
             else:
@@ -191,6 +193,17 @@ class AgentProcess:
         self.history.append({"role": "user", "content": result_text})
 
         logger.debug("Added syscall results to history")
+
+    def _summarize_value(self, value: Any) -> str:
+        """Serialize and trim syscall return payloads to keep prompt size bounded."""
+        try:
+            text = json.dumps(value, ensure_ascii=True)
+        except Exception:
+            text = str(value)
+
+        if len(text) <= self.MAX_RESULT_CHARS:
+            return text
+        return text[: self.MAX_RESULT_CHARS - 3] + "..."
 
     def reset_iteration_count(self) -> None:
         """Reset the iteration counter."""
@@ -275,3 +288,4 @@ class AgentProcess:
         except Exception as e:
             logger.error(f"LLM validation failed: {str(e)}")
             return False
+    MAX_RESULT_CHARS = 500

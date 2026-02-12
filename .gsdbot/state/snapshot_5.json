@@ -1,0 +1,53 @@
+{
+  "version": 5,
+  "timestamp": "2026-02-12T11:18:42.533447",
+  "agents": {
+    "04eb739f-88d3-495c-87b4-2d7fea8222ee": {
+      "id": "04eb739f-88d3-495c-87b4-2d7fea8222ee",
+      "name": "JJ-Bot",
+      "role": "general",
+      "config": {
+        "model_name": "claude-haiku-4-0",
+        "temperature": 0.7,
+        "max_tokens": 4096,
+        "timeout": 300,
+        "system_prompt": null,
+        "tools_enabled": [],
+        "permissions_ref": null,
+        "max_iterations": 10,
+        "metadata": {}
+      },
+      "parent_id": null,
+      "created_at": "2026-02-12T11:18:41.236321",
+      "last_active": "2026-02-12T11:18:41.236819",
+      "status": "active",
+      "current_task_id": "612ffae7-de53-49df-9170-0e37f5779212",
+      "completed_tasks": 0,
+      "metadata": {}
+    }
+  },
+  "tasks": {
+    "612ffae7-de53-49df-9170-0e37f5779212": {
+      "id": "612ffae7-de53-49df-9170-0e37f5779212",
+      "parent_id": null,
+      "agent_id": "04eb739f-88d3-495c-87b4-2d7fea8222ee",
+      "title": "Tell me what clothes I must wear depending on my location",
+      "description": "Tell me what clothes I must wear depending on my location",
+      "status": "failed",
+      "created_at": "2026-02-12T11:18:41.236661",
+      "updated_at": "2026-02-12T11:18:42.533415",
+      "completed_at": "2026-02-12T11:18:42.533420",
+      "children": [],
+      "dependencies": [],
+      "metadata": {}
+    }
+  },
+  "task_tree": {},
+  "active_agents": [
+    "04eb739f-88d3-495c-87b4-2d7fea8222ee"
+  ],
+  "pending_tasks": [],
+  "completed_tasks": [],
+  "resource_usage": {},
+  "metadata": {}
+}

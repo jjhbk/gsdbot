@@ -6,7 +6,7 @@ from typing import Optional
 
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Footer, Header, Input
+from textual.widgets import Button, Footer, Header, Input, Static
 
 from gsdbot.kernel.core import Kernel
 from gsdbot.config.kernel_config import KernelConfig
@@ -44,6 +44,13 @@ class GSDBotTUI(App):
         column-span: 2;
         height: auto;
         padding: 0 1;
+    }
+
+    #system_status {
+        column-span: 2;
+        height: auto;
+        padding: 0 1;
+        border: solid gray;
     }
 
     #task_input {
@@ -140,6 +147,7 @@ class GSDBotTUI(App):
         # Update timer
         self._update_timer = None
         self._kernel_runner: Optional[asyncio.Task[None]] = None
+        self._last_feedback: str = "Idle"
 
     def compose(self) -> ComposeResult:
         """
@@ -157,6 +165,7 @@ class GSDBotTUI(App):
             Button("Run Task", id="run_task_btn", variant="success"),
             id="controls",
         )
+        yield Static("Status: Idle", id="system_status")
 
         # Create task tree view
         self.task_tree = TaskTreeView(id="task_tree")
@@ -212,8 +221,38 @@ class GSDBotTUI(App):
                 recent_entries = self.kernel.audit_log._entries[-50:]
                 self.audit_log.set_entries(recent_entries)
 
+            self._update_status_line()
+
         except Exception as e:
             self.log(f"Error updating views: {e}")
+            self._last_feedback = f"Refresh error: {e}"
+            self._update_status_line()
+
+    def _update_status_line(self) -> None:
+        """Render one-line runtime status for behind-the-scenes visibility."""
+        if not self.kernel:
+            return
+
+        state = self.kernel.get_state()
+        stats = self.kernel.get_statistics()
+        scheduler = stats.get("scheduler", {})
+
+        last_entry = self.kernel.audit_log._entries[-1] if self.kernel.audit_log._entries else None
+        last_syscall = "none"
+        if last_entry:
+            status = last_entry.status.value
+            last_syscall = f"{last_entry.syscall_type.value}:{status}"
+
+        status_text = (
+            f"Kernel={'running' if self.kernel.is_running() else 'idle'} | "
+            f"Queue={scheduler.get('ready_queue_size', 0)} | "
+            f"Tasks={len(state.tasks)} pending={len(state.pending_tasks)} completed={len(state.completed_tasks)} | "
+            f"Last={last_syscall} | "
+            f"Message={self._last_feedback}"
+        )
+
+        self.sub_title = status_text
+        self.query_one("#system_status", Static).update(status_text)
 
     async def _ensure_kernel_running(self) -> None:
         """Start kernel scheduler loop in a background thread if needed."""
@@ -221,12 +260,16 @@ class GSDBotTUI(App):
             return
 
         if self.kernel.is_running():
+            self._last_feedback = "Kernel loop already running"
             return
 
         if self._kernel_runner and not self._kernel_runner.done():
+            self._last_feedback = "Kernel loop startup in progress"
             return
 
         self._kernel_runner = asyncio.create_task(asyncio.to_thread(self.kernel.start))
+        self._last_feedback = "Kernel loop started"
+        self._update_status_line()
 
     async def _submit_task(self) -> None:
         """Create and run a task from controls input."""
@@ -239,7 +282,8 @@ class GSDBotTUI(App):
 
         title = task_input.value.strip()
         if not title:
-            self.sub_title = "Task cannot be empty"
+            self._last_feedback = "Task cannot be empty"
+            self._update_status_line()
             return
 
         agent_name = agent_input.value.strip() or "tui-agent"
@@ -254,10 +298,12 @@ class GSDBotTUI(App):
             )
             await self._ensure_kernel_running()
             task_input.value = ""
-            self.sub_title = f"Queued {str(task.id)[:8]} on {agent.name} ({agent.config.model_name})"
+            self._last_feedback = f"Queued {str(task.id)[:8]} on {agent.name} ({agent.config.model_name})"
+            self._update_status_line()
             await self._update_views()
         except Exception as e:
-            self.sub_title = f"Task submit failed: {e}"
+            self._last_feedback = f"Task submit failed: {e}"
+            self._update_status_line()
 
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle controls button actions."""

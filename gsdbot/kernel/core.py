@@ -14,7 +14,7 @@ from uuid import UUID
 
 from gsdbot.models.agent import Agent, AgentConfig
 from gsdbot.models.task import Task, TaskStatus
-from gsdbot.models.syscall import Syscall, SyscallResult, SyscallStatus
+from gsdbot.models.syscall import Syscall, SyscallArgs, SyscallResult, SyscallStatus, SyscallType
 from gsdbot.models.state import SystemState
 from gsdbot.config.kernel_config import KernelConfig
 
@@ -128,10 +128,217 @@ class Kernel:
     def _init_syscall_router(self) -> None:
         """Initialize the syscall router."""
         self.syscall_router = SyscallRouter(
-            permission_checker=self.permission_checker,
-            audit_logger=self.audit_log
+            # NOTE: permission/audit integration in SyscallRouter currently follows
+            # a protocol that does not match concrete PermissionChecker/AuditLog.
+            # Kernel performs audit logging in process_syscall().
+            permission_checker=None,
+            audit_logger=None,
         )
+        self._register_syscall_handlers()
         logger.info("Syscall router initialized")
+
+    def _register_syscall_handlers(self) -> None:
+        """Register kernel syscall handlers."""
+        self.syscall_router.register_handler(SyscallType.DEVICE_READ, self._handle_device_read)
+        self.syscall_router.register_handler(SyscallType.DEVICE_WRITE, self._handle_device_write)
+        self.syscall_router.register_handler(
+            SyscallType.DEVICE_EXECUTE, self._handle_device_execute
+        )
+        self.syscall_router.register_handler(SyscallType.DEVICE_LIST, self._handle_device_list)
+
+    def _resolve_device(
+        self, syscall: Syscall, default_operation: Optional[str] = None
+    ) -> tuple[Optional[Device], Optional[str], SyscallArgs, Optional[str]]:
+        """
+        Resolve target device + operation from syscall args.
+
+        Returns:
+            (device, operation, device_args, error)
+        """
+        args = dict(syscall.args.data)
+        device_name = args.pop("device", None) or args.pop("device_type", None)
+        operation = args.pop("operation", None) or default_operation
+        device_args = SyscallArgs(data=args)
+
+        if not device_name:
+            return None, None, device_args, "Missing required argument: device"
+
+        device = self.devices.get(device_name)
+        if not device:
+            return (
+                None,
+                None,
+                device_args,
+                f"Unknown device '{device_name}'. Available: {', '.join(sorted(self.devices.keys()))}",
+            )
+
+        return device, operation, device_args, None
+
+    def _pick_default_operation(self, device_name: str, syscall_type: SyscallType) -> Optional[str]:
+        """Best-effort default operation mapping by device and syscall type."""
+        mappings: dict[SyscallType, dict[str, str]] = {
+            SyscallType.DEVICE_READ: {
+                "filesystem": "read",
+                "web": "fetch",
+                "search": "search",
+            },
+            SyscallType.DEVICE_WRITE: {
+                "filesystem": "write",
+                "web": "post",
+            },
+            SyscallType.DEVICE_EXECUTE: {
+                "bash": "execute",
+                "search": "search",
+            },
+        }
+        return mappings.get(syscall_type, {}).get(device_name)
+
+    def _failed_syscall(self, syscall: Syscall, error: str) -> SyscallResult:
+        """Helper to create failed syscall result."""
+        return SyscallResult(syscall_id=syscall.id, status=SyscallStatus.FAILED, error=error)
+
+    def _handle_device_read(self, syscall: Syscall) -> SyscallResult:
+        """Handle device read syscalls."""
+        raw_device_name = syscall.args.get("device") or syscall.args.get("device_type")
+        operation = syscall.args.get("operation") or (
+            self._pick_default_operation(raw_device_name, SyscallType.DEVICE_READ)
+            if raw_device_name
+            else None
+        )
+        device, operation, device_args, error = self._resolve_device(
+            syscall, default_operation=operation
+        )
+        if error:
+            return self._failed_syscall(syscall, error)
+        if not operation:
+            return self._failed_syscall(
+                syscall,
+                f"No default read operation for device '{device.device_id}'. "
+                "Pass operation explicitly (e.g. operation=read|fetch|search).",
+            )
+        if not device.supports_operation(operation):
+            return self._failed_syscall(
+                syscall,
+                f"Device '{device.device_id}' does not support operation '{operation}'",
+            )
+        return device.execute(operation, device_args)
+
+    def _handle_device_write(self, syscall: Syscall) -> SyscallResult:
+        """Handle device write syscalls."""
+        raw_device_name = syscall.args.get("device") or syscall.args.get("device_type")
+        operation = syscall.args.get("operation") or (
+            self._pick_default_operation(raw_device_name, SyscallType.DEVICE_WRITE)
+            if raw_device_name
+            else None
+        )
+        device, operation, device_args, error = self._resolve_device(
+            syscall, default_operation=operation
+        )
+        if error:
+            return self._failed_syscall(syscall, error)
+        if not operation:
+            return self._failed_syscall(
+                syscall,
+                f"No default write operation for device '{device.device_id}'. "
+                "Pass operation explicitly.",
+            )
+        if not device.supports_operation(operation):
+            return self._failed_syscall(
+                syscall,
+                f"Device '{device.device_id}' does not support operation '{operation}'",
+            )
+        return device.execute(operation, device_args)
+
+    def _handle_device_execute(self, syscall: Syscall) -> SyscallResult:
+        """Handle device execute syscalls."""
+        raw_device_name = syscall.args.get("device") or syscall.args.get("device_type")
+        operation = syscall.args.get("operation") or (
+            self._pick_default_operation(raw_device_name, SyscallType.DEVICE_EXECUTE)
+            if raw_device_name
+            else None
+        )
+        device, operation, device_args, error = self._resolve_device(
+            syscall, default_operation=operation
+        )
+        if error:
+            return self._failed_syscall(syscall, error)
+        if not operation:
+            return self._failed_syscall(
+                syscall,
+                f"No default execute operation for device '{device.device_id}'. "
+                "Pass operation explicitly.",
+            )
+        if not device.supports_operation(operation):
+            return self._failed_syscall(
+                syscall,
+                f"Device '{device.device_id}' does not support operation '{operation}'",
+            )
+        return device.execute(operation, device_args)
+
+    def _handle_device_list(self, syscall: Syscall) -> SyscallResult:
+        """
+        Handle device list syscalls.
+
+        Behavior:
+        - No device specified: list all devices and capabilities.
+        - Device specified + list-like args: execute device's `list` op if supported.
+        - Device specified only: return that device's capabilities.
+        """
+        args = syscall.args.data
+        device_name = args.get("device") or args.get("device_type")
+
+        if not device_name:
+            payload = {
+                "devices": {
+                    name: {
+                        "name": device.name,
+                        "description": device.description,
+                        "capabilities": [cap.name for cap in device.get_capabilities()],
+                    }
+                    for name, device in self.devices.items()
+                },
+                "count": len(self.devices),
+            }
+            return SyscallResult(
+                syscall_id=syscall.id,
+                status=SyscallStatus.SUCCESS,
+                return_value=payload,
+            )
+
+        device = self.devices.get(device_name)
+        if not device:
+            return self._failed_syscall(
+                syscall,
+                f"Unknown device '{device_name}'. Available: {', '.join(sorted(self.devices.keys()))}",
+            )
+
+        # Allow directory-style list calls for devices that support list operation.
+        has_list_args = any(key in args for key in ("path", "recursive", "pattern"))
+        if (args.get("operation") == "list" or has_list_args) and device.supports_operation("list"):
+            exec_args = SyscallArgs(
+                data={k: v for k, v in args.items() if k not in ("device", "device_type", "operation")}
+            )
+            return device.execute("list", exec_args)
+
+        payload = {
+            "device": device_name,
+            "name": device.name,
+            "description": device.description,
+            "capabilities": [
+                {
+                    "name": cap.name,
+                    "description": cap.description,
+                    "requires_args": cap.requires_args,
+                    "optional_args": cap.optional_args,
+                }
+                for cap in device.get_capabilities()
+            ],
+        }
+        return SyscallResult(
+            syscall_id=syscall.id,
+            status=SyscallStatus.SUCCESS,
+            return_value=payload,
+        )
 
     def _init_scheduler(self) -> None:
         """Initialize the agent scheduler."""

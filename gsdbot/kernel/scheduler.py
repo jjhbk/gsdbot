@@ -489,6 +489,18 @@ class Scheduler:
         """
         stats = self.loop_detector.get_stats(agent_id)
         if not stats:
+            # Return minimal stats for known agents that were killed/untracked.
+            if agent_id in self.killed_agents or self.is_agent_blocked(agent_id):
+                return {
+                    "agent_id": str(agent_id),
+                    "token_usage": 0,
+                    "cycles_without_progress": 0,
+                    "recent_syscalls": [],
+                    "started_at": None,
+                    "last_activity": None,
+                    "is_blocked": self.is_agent_blocked(agent_id),
+                    "is_killed": agent_id in self.killed_agents,
+                }
             return None
 
         return {

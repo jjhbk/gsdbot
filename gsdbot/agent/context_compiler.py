@@ -69,6 +69,18 @@ Example syscall:
 SYSCALL: task_create
 ARGS: {"title": "Research topic", "description": "Research and summarize the topic", "agent_id": "agent-123"}
 
+Device syscall usage notes:
+- For device_read/device_write/device_execute/device_list, pass a device selector:
+  - "device": "filesystem" (preferred) or "device_type": "filesystem"
+- Optionally pass "operation" (e.g., read, list, stat, search, execute, fetch).
+- Examples:
+  - SYSCALL: device_list
+    ARGS: {"device": "filesystem"}
+  - SYSCALL: device_list
+    ARGS: {"device": "filesystem", "path": "."}
+  - SYSCALL: device_read
+    ARGS: {"device": "filesystem", "operation": "read", "path": "./README.md"}
+
 You can include reasoning and explanation before your syscalls, but syscalls must follow the exact format above.
 """
 
@@ -153,10 +165,10 @@ Your Agent Information:
         if agent.config.system_prompt:
             prompt_parts.append(f"\nAdditional Instructions:\n{agent.config.system_prompt}")
 
-        # Add available tools if specified
+        # Add available tools/devices if specified
         if available_tools:
             tools_list = "\n".join(f"- {tool}" for tool in available_tools)
-            prompt_parts.append(f"\nAvailable Syscalls (based on your permissions):\n{tools_list}")
+            prompt_parts.append(f"\nAvailable Devices (based on your permissions):\n{tools_list}")
         else:
             # Default to all syscall types
             all_tools = [syscall_type.value for syscall_type in SyscallType]
@@ -213,9 +225,20 @@ Created: {task.created_at.isoformat()}
         if "tasks" in state_snapshot:
             task_info = state_snapshot["tasks"]
             if isinstance(task_info, dict):
-                pending = task_info.get("pending", 0)
-                in_progress = task_info.get("in_progress", 0)
-                completed = task_info.get("completed", 0)
+                pending = 0
+                in_progress = 0
+                completed = 0
+                for task_data in task_info.values():
+                    if not isinstance(task_data, dict):
+                        continue
+                    status = task_data.get("status")
+                    if status == "pending":
+                        pending += 1
+                    elif status == "in_progress":
+                        in_progress += 1
+                    elif status == "completed":
+                        completed += 1
+
                 context_parts.append(
                     f"- Tasks: {pending} pending, {in_progress} in progress, {completed} completed"
                 )
