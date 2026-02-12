@@ -1,0 +1,193 @@
+# GSDBot Default Configuration
+# This file contains all default settings for the GSDBot kernel and agents
+
+# Kernel Configuration
+kernel:
+  # State Store Settings
+  state_store:
+    path: ~/.gsdbot/state
+    snapshot_interval_seconds: 300  # 5 minutes
+    max_snapshots: 10
+    enable_compression: true
+
+  # Audit System Settings
+  audit:
+    enabled: true
+    path: ~/.gsdbot/audit
+    retention_days: 90
+    log_syscalls: true
+    log_state_changes: true
+    log_permission_checks: true
+
+  # Scheduler Settings
+  scheduler:
+    max_concurrent_agents: 5
+    default_timeout_seconds: 300  # 5 minutes
+    max_timeout_seconds: 3600  # 1 hour
+    enable_loop_detection: true
+    loop_detection_threshold: 100
+    enable_resource_limits: true
+    max_memory_mb_per_agent: 1024  # 1 GB
+
+  # General Kernel Settings
+  debug_mode: false
+  log_level: INFO  # DEBUG, INFO, WARNING, ERROR, CRITICAL
+
+# Agent Default Configuration
+agent:
+  # Model Configuration
+  model:
+    available_models:
+      - ollama/llama3.1
+      - ollama/mistral
+      - ollama/codellama
+      - claude-3-5-sonnet-20241022
+      - claude-3-opus-20240229
+      - claude-3-haiku-20240307
+      - gpt-4-turbo-preview
+      - gpt-4
+      - gpt-3.5-turbo
+    default_model: ollama/llama3.1
+    temperature: 0.7
+    max_tokens: 4096
+    timeout_seconds: 60
+
+  # Permission Configuration
+  permissions:
+    # Filesystem permissions
+    allow_filesystem_read: true
+    allow_filesystem_write: false
+    filesystem_read_paths: []  # Empty = all paths allowed
+    filesystem_write_paths: []  # Empty = no paths allowed (when write is false)
+
+    # Bash permissions
+    allow_bash: true
+    bash_blocked_commands:
+      - rm -rf /
+      - dd
+      - mkfs
+      - fdisk
+      - shutdown
+      - reboot
+      - init
+    bash_allowed_commands: null  # null = all allowed except blocked
+
+    # Web permissions
+    allow_web_fetch: true
+    allow_web_search: true
+    web_allowed_domains: null  # null = all domains allowed
+    web_blocked_domains: []
+    web_max_requests_per_minute: 10
+
+    # Tool permissions
+    allow_code_execution: false
+    allow_subagent_creation: false
+    max_subagents: 3
+
+    # General permissions
+    require_approval_for_destructive_ops: true
+
+  # Resource Limits
+  resources:
+    max_execution_time_seconds: 300  # 5 minutes
+    max_memory_mb: 1024  # 1 GB
+    max_file_operations: 1000
+    max_network_requests: 100
+
+  # Agent Settings
+  name: default-agent
+  description: A general-purpose AI agent
+  enabled: true
+  auto_approve_safe_operations: false
+
+# Device Configuration
+devices:
+  # Filesystem Device
+  filesystem:
+    working_directory: ~/.gsdbot/workspace
+    temp_directory: ~/.gsdbot/tmp
+    max_file_size_mb: 100
+    allowed_extensions: []  # Empty = all allowed
+    blocked_extensions:
+      - exe
+      - dll
+      - so
+      - dylib
+
+  # Bash Device
+  bash:
+    shell: /bin/bash
+    timeout_seconds: 60
+    max_output_size_kb: 1024  # 1 MB
+    working_directory: ~/.gsdbot/workspace
+
+  # Web Device
+  web:
+    user_agent: GSDBot/0.1.0
+    timeout_seconds: 30
+    max_response_size_mb: 10
+    follow_redirects: true
+    max_redirects: 5
+    verify_ssl: true
+
+  # Search Device
+  search:
+    provider: duckduckgo  # duckduckgo, google, bing
+    max_results: 10
+    safe_search: true
+    region: us-en
+
+# TUI Configuration
+tui:
+  # Theme Settings
+  theme:
+    name: default
+    colors:
+      primary: blue
+      secondary: cyan
+      success: green
+      warning: yellow
+      error: red
+      background: default
+      foreground: default
+
+  # Display Settings
+  refresh_rate_ms: 100
+  max_log_lines: 1000
+  show_timestamps: true
+  show_agent_ids: true
+  enable_mouse: true
+
+  # Layout Settings
+  layout:
+    show_sidebar: true
+    sidebar_width: 30
+    show_status_bar: true
+    show_toolbar: true
+
+# CLI Configuration
+cli:
+  # Output Settings
+  color: true
+  verbose: false
+  quiet: false
+  output_format: text  # text, json, yaml
+
+  # Interactive Settings
+  interactive: true
+  confirm_destructive_ops: true
+  editor: null  # null = use $EDITOR environment variable
+
+# Security Settings
+security:
+  # Encryption
+  enable_state_encryption: false
+  enable_audit_encryption: false
+
+  # Sandboxing
+  enable_sandboxing: true
+  sandbox_type: process  # process, container, vm
+
+  # API Keys
+  require_api_keys: true
+  api_key_storage: env  # env, file, keyring
