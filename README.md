@@ -38,6 +38,8 @@ gsdbot --headless
 
 GSDBot uses a flexible YAML-based configuration system that allows you to customize kernel settings, agent behavior, permissions, and device configurations.
 
+Tool usage patterns (search, web fetch, curl, bash/rg workflows): `docs/TOOLING_WORKFLOWS.md`
+
 ### Configuration Files
 
 GSDBot looks for configuration files in the following order:

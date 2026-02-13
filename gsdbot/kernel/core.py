@@ -8,6 +8,7 @@ This is the central integration point for the entire GSDBot system.
 import asyncio
 import logging
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -392,6 +393,66 @@ class Kernel:
         agent.complete_task()
         self.state_store.append_event("agent_updated", {"agent": agent.to_dict()})
 
+    def _clear_agent_current_task(self, agent_id: UUID) -> None:
+        """Clear current task pointer and set agent back to idle."""
+        agent = self._agents.get(agent_id)
+        if not agent:
+            return
+        if not agent.current_task_id:
+            return
+        agent.current_task_id = None
+        agent.status = "idle"
+        agent.update_activity()
+        self.state_store.append_event("agent_updated", {"agent": agent.to_dict()})
+
+    def _fail_task(self, task: Task, reason: str) -> None:
+        """Mark task failed and persist reason in metadata."""
+        if task.status not in {TaskStatus.PENDING, TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED}:
+            return
+
+        try:
+            task.update_status(TaskStatus.FAILED)
+        except ValueError:
+            # Fallback for unexpected transition state.
+            task.status = TaskStatus.FAILED
+            task.updated_at = datetime.utcnow()
+            task.completed_at = datetime.utcnow()
+
+        task.metadata["failure_reason"] = reason
+        self.state_store.append_event("task_updated", {"task": task.to_dict()})
+
+        # Deactivate agent if this task was currently assigned.
+        if task.agent_id:
+            try:
+                self._clear_agent_current_task(UUID(task.agent_id))
+            except ValueError:
+                logger.warning("Invalid agent id on task %s: %s", task.id, task.agent_id)
+
+    def _finalize_stale_tasks(self) -> None:
+        """
+        Auto-fail tasks that remain in progress past scheduler timeout.
+
+        This prevents the state store from accumulating permanently in-progress tasks.
+        """
+        timeout_seconds = self.config.scheduler.default_timeout_seconds
+        now = datetime.utcnow()
+        state = self.get_state()
+
+        for task in state.tasks.values():
+            if task.status != TaskStatus.IN_PROGRESS:
+                continue
+
+            age_seconds = (now - task.updated_at).total_seconds()
+            if age_seconds <= timeout_seconds:
+                continue
+
+            reason = (
+                f"Task timed out after {int(age_seconds)}s "
+                f"(timeout={timeout_seconds}s)"
+            )
+            logger.warning("Auto-failing stale task %s: %s", task.id, reason)
+            self._fail_task(task, reason)
+
     def _execute_agent_cycle(self, agent_id: UUID) -> List[Syscall]:
         """
         Execute one reasoning cycle for an agent.
@@ -433,8 +494,7 @@ class Kernel:
             if agent.current_task_id:
                 task = self.get_task(agent.current_task_id)
                 if task and task.status == TaskStatus.IN_PROGRESS:
-                    task.update_status(TaskStatus.FAILED)
-                    self.state_store.append_event("task_updated", {"task": task.to_dict()})
+                    self._fail_task(task, f"Agent reasoning loop error: {e}")
             return []
 
     def process_syscall(self, syscall: Syscall) -> SyscallResult:
@@ -450,8 +510,11 @@ class Kernel:
             Result of the syscall
         """
         try:
+            state_hash_before = self.get_state().get_state_hash()
+
             # Route through syscall router (handles permissions, audit, etc.)
             result = self.syscall_router.route(syscall)
+            state_hash_after = self.get_state().get_state_hash()
 
             # Log to audit trail
             self.audit_log.log_syscall(
@@ -464,6 +527,8 @@ class Kernel:
                 duration=result.duration,
                 permission_check=result.status != SyscallStatus.DENIED,
                 error=result.error,
+                state_hash_before=state_hash_before,
+                state_hash_after=state_hash_after,
             )
 
             return result
@@ -577,6 +642,7 @@ class Kernel:
             try:
                 # Run one scheduler cycle
                 cycle = asyncio.run(self.scheduler.run_cycle())
+                self._finalize_stale_tasks()
                 if cycle.get("status") in {"idle", "paused"}:
                     time.sleep(0.05)
 

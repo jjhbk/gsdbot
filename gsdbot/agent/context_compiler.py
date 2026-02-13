@@ -73,6 +73,7 @@ Device syscall usage notes:
 - For device_read/device_write/device_execute/device_list, pass a device selector:
   - "device": "filesystem" (preferred) or "device_type": "filesystem"
 - Optionally pass "operation" (e.g., read, list, stat, search, execute, fetch).
+- Prefer batching 2-4 syscalls in one response when the steps are obvious.
 - Examples:
   - SYSCALL: device_list
     ARGS: {"device": "filesystem"}
@@ -80,6 +81,20 @@ Device syscall usage notes:
     ARGS: {"device": "filesystem", "path": "."}
   - SYSCALL: device_read
     ARGS: {"device": "filesystem", "operation": "read", "path": "./README.md"}
+  - SYSCALL: device_read
+    ARGS: {"device": "search", "operation": "search", "query": "GSDBot architecture", "max_results": 5}
+  - SYSCALL: device_read
+    ARGS: {"device": "web", "operation": "fetch", "url": "https://example.com"}
+  - SYSCALL: device_execute
+    ARGS: {"device": "bash", "operation": "execute", "command": "curl -s https://example.com"}
+  - SYSCALL: device_execute
+    ARGS: {"device": "bash", "operation": "execute", "command": "rg --files ."}
+
+Task strategy:
+- For repository tasks: first discover files (`device_list` path="." or bash `rg --files`),
+  then read specific files, then summarize.
+- For web research tasks: use `search` first, then `web fetch` or `curl` for selected URLs.
+- Avoid made-up paths. Discover paths before reading files.
 
 You can include reasoning and explanation before your syscalls, but syscalls must follow the exact format above.
 """
